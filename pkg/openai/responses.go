@@ -614,8 +614,11 @@ func (s *Server) handleResponsesStream(w http.ResponseWriter, r *http.Request, c
 		}
 
 		// --- Finish ---
+		// Only mark completion here; response.completed is emitted after the
+		// stream ends so the trailing usage-only chunk (sent after
+		// finish_reason) is included. Completing earlier reports zero usage to
+		// Responses clients like Codex.
 		if choice.FinishReason != nil {
-			finishResponse(w, flusher, msgID, contentPartStarted, fullText.String(), toolCalls, respID, model, inTk, outTk, "completed")
 			completed = true
 		}
 	}
@@ -635,8 +638,8 @@ func (s *Server) handleResponsesStream(w http.ResponseWriter, r *http.Request, c
 	if !completed {
 		slog.Info("responses stream ended without finish_reason, synthesizing completion",
 			"model", model, "text_len", fullText.Len(), "tool_calls", len(toolCalls))
-		finishResponse(w, flusher, msgID, contentPartStarted, fullText.String(), toolCalls, respID, model, inTk, outTk, "completed")
 	}
+	finishResponse(w, flusher, msgID, contentPartStarted, fullText.String(), toolCalls, respID, model, inTk, outTk, "completed")
 
 	// Ensure the stream terminates with [DONE]. Clients like Codex CLI expect
 	// this SSE terminator after the response.completed event.

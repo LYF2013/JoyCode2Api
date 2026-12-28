@@ -2,10 +2,54 @@ package openai
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
+
+// Usage arrives in a separate chunk AFTER finish_reason (standard
+// stream_options.include_usage behavior). response.completed must be emitted
+// only after the stream ends so it carries the real usage — completing at
+// finish_reason reports zeros, leaving Codex's context indicator at 0%.
+func TestResponsesStream_UsageAfterFinishReason_IncludedInCompleted(t *testing.T) {
+	srv, backend := nativeTestServer(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(200)
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}\n\n")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n")
+		fmt.Fprint(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":42,\"completion_tokens\":7}}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	})
+	defer backend.Close()
+
+	rec := httptest.NewRecorder()
+	chatBody := map[string]interface{}{"model": "JD-DeepSeek-V4.1-Flash-1214", "stream": true,
+		"messages": []interface{}{map[string]interface{}{"role": "user", "content": "hi"}}}
+	srv.handleResponsesStream(rec, newNativeRequest(), srv.Client, chatBody, "JD-DeepSeek-V4.1-Flash-1214")
+
+	out := rec.Body.String()
+	if !strings.Contains(out, `"delta":"hi"`) {
+		t.Errorf("expected text delta forwarded, got:\n%s", out)
+	}
+	if got := strings.Count(out, `"type":"response.completed"`); got != 1 {
+		t.Fatalf("expected exactly 1 response.completed, got %d:\n%s", got, out)
+	}
+	if !strings.Contains(out, `"input_tokens":42`) || !strings.Contains(out, `"output_tokens":7`) || !strings.Contains(out, `"total_tokens":49`) {
+		t.Errorf("expected real usage in response.completed, got:\n%s", out)
+	}
+	if strings.Contains(out, `"total_tokens":0`) {
+		t.Errorf("usage must not be zero:\n%s", out)
+	}
+	if !strings.Contains(out, `"text":"hi"`) {
+		t.Errorf("expected accumulated text in completed message, got:\n%s", out)
+	}
+	// response.completed must precede the [DONE] terminator.
+	if strings.Index(out, `"type":"response.completed"`) > strings.Index(out, "data: [DONE]") {
+		t.Errorf("response.completed must be emitted before [DONE]:\n%s", out)
+	}
+}
 
 func TestTranslateResponsesToChat_BasicMessages(t *testing.T) {
 	req := &ResponsesRequest{
