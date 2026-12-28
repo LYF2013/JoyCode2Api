@@ -1,0 +1,16 @@
+pkg/openai/responses.go
+  h_e96d4b26514466 617-620,642
+pkg/openai/responses_test.go
+  h_e96d4b26514466 5,7,12-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1f87d6c8281a9f25a4d8820859fff4e469900ecd",
+  "prompts": {},
+  "humans": {
+    "h_e96d4b26514466": {
+      "author": "liyufei11 <liyufei@jd.com>"
+    }
+  }
+}
